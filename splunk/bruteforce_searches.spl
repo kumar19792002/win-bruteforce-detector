@@ -1,0 +1,27 @@
+``` Splunk versions of the same detections, for Windows Security logs.
+    Assumes the Splunk Add-on for Microsoft Windows field names (EventCode, Account_Name,
+    Source_Network_Address). Change index= to match your setup. ```
+
+``` 1. Brute-force password guessing (T1110.001): 5+ failures, same user and IP, in 5 minutes ```
+index=wineventlog EventCode=4625
+| bin _time span=5m
+| stats count AS failures values(Logon_Type) AS logon_types BY _time Source_Network_Address Account_Name
+| where failures >= 5
+| sort - failures
+
+``` 2. Password spraying (T1110.003): one IP failing against 5+ different accounts in 10 minutes ```
+index=wineventlog EventCode=4625
+| bin _time span=10m
+| stats dc(Account_Name) AS accounts_tried values(Account_Name) AS accounts count AS failures
+        BY _time Source_Network_Address
+| where accounts_tried >= 5
+| sort - accounts_tried
+
+``` 3. Success after repeated failures (T1078): the guess may have worked ```
+index=wineventlog (EventCode=4625 OR EventCode=4624)
+| eval outcome=if(EventCode=4625, "fail", "success")
+| sort 0 _time
+| streamstats time_window=10m count(eval(outcome="fail")) AS recent_failures
+        BY Source_Network_Address Account_Name
+| where outcome="success" AND recent_failures >= 5
+| table _time Account_Name Source_Network_Address recent_failures
